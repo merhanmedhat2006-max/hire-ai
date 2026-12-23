@@ -1,255 +1,64 @@
-# Crew — Backend (FastAPI)
+# Hire AI
 
-Backend حقيقي وقابل للتشغيل لمنصة **Crew**: منصة SaaS تتيح للشركات إنشاء
-وتوظيف وإدارة موظفي ذكاء اصطناعي (AI Employees) يعملون كموظفين حقيقيين
-داخل الشركة — وليست منصة Chatbot.
+[![Checks](https://github.com/merhanmedhat2006-max/hire-ai/actions/workflows/checks.yml/badge.svg)](https://github.com/merhanmedhat2006-max/hire-ai/actions/workflows/checks.yml)
 
----
+Describe a role in Arabic, review the employee profile Gemini proposes, and decide whether to hire, pause or archive it. Hire AI brings the React dashboard and FastAPI service together in one repository.
 
-## 1. الفكرة التقنية باختصار
+> اكتب وصف الوظيفة بالعربي وراجع المسؤوليات والمهام والصلاحيات المقترحة قبل التوظيف. زر **اختبار التشغيل** يجرّب مسار الموظف محليًا من غير نشر محتوى أو إرسال رسائل.
 
-1. صاحب الشركة يسجّل حساب / يسجّل دخول عبر **JWT Authentication**.
-2. يكتب وصف الموظف المطلوب باللغة العربية.
-3. الوصف يُرسل إلى **Google Gemini** مع system prompt مخصص
-   (`prompts/create_employee.txt`) يحوّله إلى JSON منظم يطابق `EmployeeSpec`.
-4. الـ JSON الناتج يُتحقق منه (validation) عبر Pydantic، ثم يُحفظ في
-   **PostgreSQL** كموظف بحالة `pending`.
-5. عند استدعاء `hire`، يتم بناء وتشغيل **LangGraph agent** مبدئي خاص بهذا
-   الموظف، وتتغير حالته إلى `hired`.
-6. كل عملية مهمة (إنشاء/توظيف/حذف/تغيير حالة) تُسجَّل تلقائيًا في
-   **سجل الأنشطة (Activity Logs)**، ويمكن متابعة كل شيء من خلال
-   **لوحة تحكم (Dashboard Stats)**.
+## Try it locally
 
----
+Use Python 3.11 and Node.js 24 with npm. Open two terminals in the repository root after cloning.
 
-## 2. هيكل المشروع
-
-```
-backend/
-├── main.py                     # نقطة تشغيل التطبيق (FastAPI app + lifespan)
-├── database/
-│   ├── __init__.py
-│   └── session.py               # engine, SessionLocal, Base, get_db()
-├── models/
-│   ├── __init__.py
-│   ├── employee.py              # SQLAlchemy ORM model: Employee, EmployeeStatus
-│   ├── user.py                  # ORM model: User (Authentication)
-│   ├── activity_log.py          # ORM model: ActivityLog, ActivityAction
-│   └── user_settings.py         # ORM model: UserSettings
-├── schemas/
-│   ├── __init__.py
-│   ├── employee.py              # Pydantic schemas: Request/Response/EmployeeSpec
-│   ├── auth.py                  # Register/Login/Token/User schemas
-│   ├── activity.py              # Activity log schemas (paginated)
-│   ├── settings.py              # User settings schemas
-│   └── stats.py                 # Dashboard stats schema
-├── crud/
-│   ├── __init__.py
-│   ├── user.py                  # استعلامات مباشرة على جدول users
-│   ├── activity_log.py          # استعلامات مباشرة على جدول activity_logs
-│   ├── user_settings.py         # استعلامات مباشرة على جدول user_settings
-│   └── employee.py              # استعلامات تجميعية (aggregate) للقراءة فقط، تُستخدم في stats
-├── api/
-│   ├── __init__.py
-│   ├── deps.py                   # get_current_user (JWT Bearer dependency)
-│   └── v1/
-│       ├── __init__.py          # يجمّع كل الـ routers في api_v1_router
-│       ├── auth.py              # /auth/register /auth/login /auth/me
-│       ├── employees.py         # كل الـ endpoints الخاصة بالموظفين
-│       ├── stats.py             # /stats/dashboard
-│       ├── activity.py          # /activity
-│       └── settings.py          # /settings
-├── services/
-│   ├── __init__.py
-│   ├── gemini_service.py        # التواصل مع Gemini API وتحويل الوصف لـ JSON
-│   ├── employee_service.py      # منطق العمل الكامل (CRUD + orchestration + activity logging)
-│   ├── auth_service.py          # تسجيل/دخول/إصدار JWT
-│   ├── activity_service.py      # تسجيل واستعلام سجل الأنشطة
-│   ├── settings_service.py      # إدارة إعدادات المستخدم
-│   └── stats_service.py         # بناء إحصائيات لوحة التحكم
-├── agents/
-│   ├── __init__.py
-│   └── langgraph_service.py     # create_agent / hire_agent / run_agent (نسخة أولية)
-├── prompts/
-│   └── create_employee.txt      # الـ system prompt المستخدم مع Gemini
-├── config/
-│   ├── __init__.py
-│   └── settings.py              # قراءة إعدادات .env عبر pydantic-settings (بدون أي defaults خاطئة)
-├── utils/
-│   ├── __init__.py
-│   ├── logger.py                # إعداد Logging موحّد
-│   ├── exceptions.py            # استثناءات مخصصة (CrewException وأبناؤها)
-│   ├── error_handlers.py        # تحويل الاستثناءات لردود JSON منظمة
-│   └── security.py              # تشفير كلمات المرور (bcrypt) + JWT (إنشاء/فك تشفير)
-├── requirements.txt
-├── .env                          # (غير موجود في Git) — القيم الفعلية
-├── .env.example
-├── .gitignore
-└── README.md
+```sh
+git clone https://github.com/merhanmedhat2006-max/hire-ai.git
+cd hire-ai
 ```
 
-**لماذا هذا الترتيب بالذات؟**
+**Terminal 1 · API** (Windows PowerShell)
 
-- `api/` لا تحتوي على أي منطق عمل — فقط استقبال/إرجاع + التحقق من هوية المستخدم
-  عبر `api/deps.py`. المنطق الحقيقي في `services/`.
-- `services/` لا تعرف شيئًا عن FastAPI أو HTTP — بترمي `CrewException` فقط،
-  و`utils/error_handlers.py` هي المسؤولة عن تحويلها لـ HTTP response. هذا
-  يسمح باستخدام نفس الـ services لاحقًا من الـ Worker/Scheduler بدون أي تعديل.
-- `crud/` طبقة استعلامات مباشرة على قاعدة البيانات للكيانات الجديدة (Users،
-  ActivityLog، UserSettings) بدون أي منطق عمل بداخلها — الاستعلامات
-  الخاصة بـ `employee_service.py` الأصلية تُركت كما هي حفاظًا على استقرارها،
-  وأي استعلام تجميعي جديد يخصها (للـ Dashboard) أُضيف في `crud/employee.py`
-  كطبقة قراءة فقط مستقلة.
-- `agents/` منفصلة عن `services/` لأنها ستكبر بشكل مستقل (عُقد، حالات، أدوات
-  متعددة) ولها منطق مختلف تمامًا عن الـ CRUD العادي.
-
----
-
-## 3. التشغيل محليًا
-
-### أ) المتطلبات
-- Python 3.12+
-- PostgreSQL شغال محليًا أو عبر Docker
-- مفتاح Google Gemini API (مجاني للحصول عليه من [Google AI Studio](https://aistudio.google.com/))
-
-### ب) خطوات التثبيت
-
-```bash
+```powershell
 cd backend
-
-# 1. أنشئ بيئة افتراضية
-python3.12 -m venv venv
-source venv/bin/activate      # على ويندوز: venv\Scripts\activate
-
-# 2. ثبّت المكتبات
-pip install -r requirements.txt
-
-# 3. جهّز ملف البيئة (لو لسه مش موجود)
-cp .env.example .env
-# افتح .env واملأ DATABASE_URL و JWT_SECRET_KEY و GEMINI_API_KEY بالقيم الصحيحة
-
-# 4. تأكد من وجود قاعدة بيانات PostgreSQL باسم crew
-#    (مثال سريع عبر Docker، عدّل القيم لتطابق ما وضعته في .env):
-docker run --name crew-postgres \
-  -e POSTGRES_USER=postgres \
-  -e POSTGRES_PASSWORD=Merhan2025 \
-  -e POSTGRES_DB=crew \
-  -p 5432:5432 -d postgres:16
-
-# 5. شغّل التطبيق
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe setup_local.py
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
 ```
 
-الجداول (`employees`, `users`, `activity_logs`, `user_settings`) تُنشأ
-تلقائيًا عند أول تشغيل (عبر `Base.metadata.create_all` في `main.py`). هذا
-مناسب للتطوير السريع؛ في الإنتاج يُفضّل استخدام Alembic.
+On macOS or Linux use `python3.11 -m venv .venv` and replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`. The setup script creates a random JWT secret and preserves any existing `backend/.env`. SQLite tables are created on startup.
 
-> **ملاحظة مهمة:** التطبيق يقرأ الإعدادات حصريًا من ملف `.env` (وليس
-> `.env.example`) عبر `pydantic-settings`. لا توجد أي قيم افتراضية لـ
-> `DATABASE_URL` أو `JWT_SECRET_KEY` مكتوبة داخل الكود — لو الملف `.env`
-> غير موجود أو ناقص، التطبيق يرفض الإقلاع برسالة خطأ واضحة بدل ما يشتغل
-> بإعدادات خاطئة بصمت.
+**Terminal 2 · Dashboard**
 
-### ج) التوثيق التفاعلي
-
-بعد التشغيل:
-- Swagger UI: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
-
----
-
-## 4. الـ API Endpoints
-
-### Authentication (`/api/v1/auth`)
-
-| Method | Path | محمي بـ JWT؟ | الوصف |
-|---|---|---|---|
-| POST | `/auth/register` | لا | إنشاء حساب جديد، يرجع JWT مباشرة |
-| POST | `/auth/login` | لا | تسجيل الدخول، يرجع JWT |
-| GET  | `/auth/me` | نعم | بيانات المستخدم الحالي |
-
-### Employees (`/api/v1/employees`) — كل الـ endpoints محمية بـ JWT
-
-| Method | Path | الوصف |
-|---|---|---|
-| POST | `/employees/create` | إنشاء موظف جديد من وصف عربي (يستدعي Gemini) |
-| POST | `/employees/hire` | توظيف (تفعيل) موظف موجود مسبقًا |
-| GET  | `/employees` | عرض كل الموظفين (مع pagination عبر `skip`/`limit`) |
-| GET  | `/employees/{id}` | عرض تفاصيل موظف معين |
-| PATCH | `/employees/{id}/status` | تحديث حالة الموظف: `pending`/`hired`/`paused`/`archived` |
-| DELETE | `/employees/{id}` | حذف موظف |
-
-### Dashboard, Activity & Settings — كل الـ endpoints محمية بـ JWT
-
-| Method | Path | الوصف |
-|---|---|---|
-| GET | `/stats/dashboard` | إحصائيات لوحة التحكم (عدد الموظفين، حسب الحالة، إجمالي المهام، آخر الموظفين) |
-| GET | `/activity` | سجل الأنشطة (paginated، من الأحدث للأقدم) |
-| GET | `/settings` | إعدادات المستخدم الحالي |
-| PUT | `/settings` | تحديث إعدادات المستخدم الحالي (partial update) |
-
-### مثال: تسجيل حساب وتسجيل دخول
-
-```bash
-curl -X POST http://localhost:8000/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"full_name":"Ahmed","email":"ahmed@example.com","password":"SecurePass123"}'
-
-# الرد يحتوي على access_token — استخدمه في هيدر Authorization لكل الطلبات المحمية:
-# Authorization: Bearer <access_token>
+```sh
+cd frontend
+npm ci
+npm run dev -- --port 5173 --strictPort
 ```
 
-### مثال: إنشاء موظف
+Open [the dashboard](http://localhost:5173), register an account and check [API health](http://localhost:8000/health). The [interactive API reference](http://localhost:8000/docs) lists requests and response schemas.
 
-```bash
-curl -X POST http://localhost:8000/api/v1/employees/create \
-  -H "Authorization: Bearer <access_token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "description": "عايز موظف سوشيال ميديا لشركة ملابس، ينزل بوست يوميًا الساعة 10 صباحًا، يرد على التعليقات، يرسل تقريرًا يوميًا، ولا ينشر أي إعلان مهم إلا بعد موافقتي."
-  }'
-```
+## Create your first employee
 
-### مثال: توظيف الموظف
+1. Set `GEMINI_API_KEY` in `backend/.env` and restart the API. Set `GEMINI_MODEL` to a model available to your account if needed. Only profile generation requires a key. The role description is sent to Google.
+2. Select **إنشاء موظف AI** and try the following description.
 
-```bash
-curl -X POST http://localhost:8000/api/v1/employees/hire \
-  -H "Authorization: Bearer <access_token>" \
-  -H "Content-Type: application/json" \
-  -d '{ "employee_id": "<uuid-من-الرد-السابق>" }'
-```
+   > محتاج محلل مبيعات يلخص الطلبات كل يوم ويجهز تقرير أسبوعي بأكثر المنتجات مبيعًا.
 
-### مثال: تحديث حالة موظف
+3. Review the proposed responsibilities, schedule and tools. Select **توظيف**, then **اختبار التشغيل** to exercise the local LangGraph workflow. Pause or archive the employee from the details page.
 
-```bash
-curl -X PATCH http://localhost:8000/api/v1/employees/<employee_id>/status \
-  -H "Authorization: Bearer <access_token>" \
-  -H "Content-Type: application/json" \
-  -d '{ "status": "paused" }'
-```
+## Configuration and scope
 
----
+| Setting | Where to change it |
+| --- | --- |
+| Database | `backend/.env` defaults to SQLite. For PostgreSQL, set `DATABASE_URL` to the connection URL of an existing database. |
+| Frontend origin | Set `CORS_ORIGINS` in `backend/.env` as a JSON array of allowed origins. |
+| API location | Set `VITE_API_BASE_URL` in `frontend/.env` if the API differs from `http://localhost:8000/api/v1`. Keep secrets on the server. |
 
-## 5. ردود الأخطاء الموحّدة
+This prototype uses **one shared workspace**. Signed-in users share employees, activity and dashboard totals. Use it with trusted teammates only. Task counts reflect scheduled items in employee profiles. The preview confirms the graph can receive a task. External accounts, background execution and automatic posting are unavailable.
 
-كل الأخطاء (سواء من validation أو من منطق العمل) تُرجع بنفس الشكل:
+## Development
 
-```json
-{ "success": false, "error": "رسالة الخطأ بالعربي" }
-```
+- [Backend guide in Arabic](backend/README.md) covers FastAPI routes, services and examples. From `backend/`, run `python -m unittest discover -s tests -v` with the virtual environment active. Tests use a temporary SQLite database and simulate Gemini.
+- [Frontend guide](frontend/README.md) covers the React and TypeScript client. From `frontend/`, run `npm run lint` and `npm run build`.
 
-ولو كان خطأ validation، تتضمن أيضًا مفتاح `details` بتفاصيل الحقول.
-
----
-
-## 6. خطة التوسع القادمة (خارج نطاق هذه النسخة)
-
-- استبدال العقدة الواحدة في `agents/langgraph_service.py` بعُقد متعددة
-  (تخطيط → تنفيذ tool → مراجعة موافقة → تسجيل نشاط).
-- إضافة جدول `tasks` مستقل وربطه بالـ Scheduler/Worker (حاليًا "إجمالي
-  المهام" في الـ Dashboard هو مجموع `daily_tasks` + `weekly_tasks` لكل
-  الموظفين، لعدم وجود كيان Task مستقل بعد).
-- إضافة Alembic لإدارة الـ migrations بدل `create_all()`.
-- ربط كل موظف بشركة (multi-tenancy) بدل نطاق مستخدم واحد مشترك.
-- إضافة اختبارات (pytest) لكل service وendpoint.
-- إضافة Refresh Tokens وآلية تسجيل خروج (Token blacklist/rotation).
+If you previously cloned Crew, update your remote with `git remote set-url origin https://github.com/merhanmedhat2006-max/hire-ai.git`. Move any local backend configuration to `backend/.env` and use a JWT secret of at least 32 characters. The former Tokenizer frontend now lives in `frontend/`.
