@@ -8,7 +8,6 @@
 """
 
 import logging
-import sys
 
 from config.settings import settings
 
@@ -24,7 +23,7 @@ def _configure_root_logger() -> None:
 
     root_logger.setLevel(settings.LOG_LEVEL.upper())
 
-    handler = logging.StreamHandler(sys.stdout)
+    handler = logging.StreamHandler()
     handler.setFormatter(logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT))
     root_logger.addHandler(handler)
 
